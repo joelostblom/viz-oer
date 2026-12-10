@@ -132,12 +132,14 @@ inside the book project has corrupted preview-format state in the past.
   Do not assume every reading chapter has a deck; EDA is currently not registered.
 - Images are discovered from chapter Markdown/HTML automatically. Data loaded by code must be
   registered explicitly. Keep browser/live-code `resources` declarations in sync where needed.
+  New assets must still be committed for CI; discovery only handles staging them for rendering.
 - `.slide-outcomes`, `.slide-visual`, `.slide-text`, `.slide-bullet`, and `.slide-subbullet` select
   presentation content. Unselected explanations generally become speaker notes.
 - A `.slide-skip` heading omits the heading as a slide; a `.slide-skip` div omits its contents
   from slides and notes while retaining them in the reading view. Deep dives are reading-only.
 - Use `slide-show: code`, `output`, or `both` for executable cells and `slide-title` for a
   presentation title. `src/_slide-chunks.qmd` is appended only to the staged knitr setup.
+  The chapter must include the shared `_knitr.qmd` for these visibility hooks to run.
   Its visibility hooks must preserve `eval`; export examples with `eval: false` stay unevaluated.
 - Keep synchronized language tabsets (`group="language"`) and existing fragment/reveal patterns.
   The README documents the more specialized layouts and annotations.
@@ -148,6 +150,45 @@ inside the book project has corrupted preview-format state in the past.
 - Preserve `slide_render_environment()`: staged builds need the project virtualenv even when
   Quarto invokes the hook through system Python. Explicit `RETICULATE_PYTHON` overrides are
   respected, and outer Quarto project/preview environment variables must not leak into staging.
+- Keep new shared slide assets in `SHARED_ASSETS` and relevant template resources/script includes.
+  A targeted chapter build refreshes only that deck's HTML; rebuild affected decks after shared
+  Lua/template changes rather than assuming a refreshed CSS/JS file updates their structure.
+
+Slide-authoring pitfalls:
+
+- Keep real headings outside text/visual selection wrappers. `.slide-fragment` keeps a heading
+  on the current slide; `.slide-with-content` delays it until the first selected block reveals.
+  Use a plain main heading when the title should be visible immediately on entry.
+- `slide-title` on a selected cell or `.slide-visual` starts a dedicated slide. Omit it when
+  keeping examples together in a comparison; use a titled `.slide-fragment` for a same-slide group.
+- `slide-output-fragment: true` delays output after displayed code, normally with `slide-show: both`.
+  An output-only cell already has an outer reveal, so adding this can create empty advances.
+  For an immediately visible table/chart, use `slide-reveal: false` and omit the delayed-output flag.
+- Inline selections require `[**Text**]{.slide-text}`, not `**Text** {.slide-text}`. Use inline
+  code for literal answers or identifiers that must retain their capitalization.
+- To reveal numbered items separately, put a `.slide-bullet` span in each source list item;
+  wrapping the whole list in a `.slide-bullet` div reveals it together. Preserve list starts,
+  styles, and skipped-item positions. Uppercase markers with periods need two spaces: `A.  Text`.
+- Put `.slide-columns` and `slide-widths` on a tabset/div or first selected visual, not a heading.
+  Keep a full-width main heading outside the content grid and mark column subheadings as fragments.
+  In a visual-only comparison, each selected block becomes a column; three or more use equal widths.
+- Tabsets are interactive by default; `.slide-tabset-flat` requests sequential headings and
+  `.slide-columns` requests a comparison. Only selected content counts: one selected language
+  renders directly without a tab bar, even if the book has multiple tabs.
+- Tab panels deliberately use natural height. Keep selected content within the slide canvas
+  rather than restoring automatic panel scrolling. Facet counts belong in the chart specification;
+  the removed `slide-chart-columns` option should not be reintroduced.
+
+Filter/browser implementation lessons:
+
+- Preserve the `pre-ast` work in `src/filters/chapter-slide-options.lua`: callout titles and tab
+  headings must be handled before Quarto consumes them. Reconstruct interactive tabs with native
+  `quarto.Tabset`; browser code must wait until Tabby has assigned its roles before querying panels.
+- Preserve the leading HTML comment guards in generated column/single-tab divs. Without them,
+  a leading nested heading can turn the wrapper into an unintended Reveal slide section.
+- `src/filters/figure-caption-links.lua` emits one caption-content wrapper to avoid Quarto skipping
+  alternating links while moving caption nodes. Keep its Pandoc HTML writer body-only; a standalone
+  document template can inject unrelated metadata and markup into captions.
 
 Practical interaction/export lessons:
 
@@ -208,6 +249,13 @@ uv run --locked --with playwright python -m unittest discover -s tests -v
   tool timeouts; resume the missing work and distinguish a timeout from an actual render failure.
 - Check generated local links, media, and unresolved cross-references. Exercise R and Python tabs,
   selections, exports, and slide return navigation when those behaviors change.
+- Pair fragment/tab fixtures with the affected real chapter's click sequence. Check entry state,
+  advance counts, teaching-tab restoration, nested/unequal language panels, and slide reentry.
+  Pointer-selected tabs should release focus so arrows advance slides; deliberately keyboard-focused
+  tabs retain their arrow/Home/End navigation.
+- For tabset PDF checks, wait for `document.documentElement.dataset.slideTabsPrint === "ready"`.
+  Verify all language/nested variants, canvas pixels, and SVG references, not just page counts;
+  cloned pages need unique IDs and matching rewritten references.
 - Test under a URL prefix such as `pull123/`, not just the site root. Use an HTTP server rather
   than file URLs for browser validation, especially with sandboxed browsers. Check offline HTML
   with networking disabled when offline functionality is part of the change.
